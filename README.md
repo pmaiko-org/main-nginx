@@ -570,7 +570,8 @@ curl -I --http3 https://quizpet.mooo.com
 Контейнер обмежено **0.5 CPU і 1 GiB RAM** без додаткового swap. Це
 обмеження для пробного запуску на VPS з 2 GiB RAM. [Офіційний Docker-гайд
 SigNoz](https://signoz.io/docs/install/docker/) вказує принаймні 4 GB для
-Docker. За меншого ліміту SigNoz може не пройти запуск.
+Docker. За меншого ліміту SigNoz може не пройти запуск. Пул фонових завдань
+ClickHouse обмежено 16 потоками в `observability/clickhouse-resources.xml`.
 
 Дані ClickHouse, Keeper і SQLite зберігаються у звичайних Docker-томах.
 Після першого входу й до підключення QuizPet відкрийте **Settings →

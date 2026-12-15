@@ -40,6 +40,7 @@ services:
       - signoz-keeper-data:/var/lib/clickhouse-keeper
       - signoz-metadata:/var/lib/signoz
       - ./observability/casting.yaml:/etc/foundry/casting.yaml:ro
+      - ./observability/clickhouse-resources.xml:/etc/clickhouse-server/config-0-0.d/90-resources.xml:ro
       - ./observability/journald.conf:/etc/systemd/journald.conf.d/90-signoz-limits.conf:ro
     logging:
       driver: json-file
