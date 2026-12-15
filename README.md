@@ -175,6 +175,14 @@ sudo certbot renew \
 
 ### Перевірка автоматичного оновлення
 
+На VPS файл таймера `/lib/systemd/system/certbot.timer` встановив системний пакет `certbot`. Власника файла можна перевірити командою:
+
+```bash
+dpkg -S "$(systemctl show -p FragmentPath --value certbot.timer)"
+```
+
+На цьому VPS команда повертає `certbot: /lib/systemd/system/certbot.timer`.
+
 Перевірити наявність системного таймера Certbot:
 
 ```bash
@@ -192,6 +200,41 @@ systemctl status certbot.timer
 ```bash
 systemctl is-enabled certbot.timer
 ```
+
+### Автоматичне застосування сертифікатів у Nginx
+
+`certbot.timer` запускає перевірку й продовження сертифікатів за розкладом. Після успішного продовження Certbot запускає виконувані скрипти з каталогу `/etc/letsencrypt/renewal-hooks/deploy/`. Додайте туди скрипт, щоб контейнер `main-nginx` перечитував сертифікати з диска.
+
+На VPS виконайте від імені `root`:
+
+```bash
+cat > /etc/letsencrypt/renewal-hooks/deploy/reload-main-nginx.sh <<'EOF'
+#!/bin/sh
+set -eu
+
+docker exec main-nginx nginx -t
+docker exec main-nginx nginx -s reload
+EOF
+
+chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-main-nginx.sh
+```
+
+Запустіть скрипт вручну, щоб перевірити його та відразу застосувати чинні сертифікати:
+
+```bash
+/etc/letsencrypt/renewal-hooks/deploy/reload-main-nginx.sh
+```
+
+Скрипт перевіряє конфігурацію та застосовує її без перезапуску контейнера. Перезапускати `certbot.timer` після додавання скрипта не потрібно. Якщо під час планової перевірки Certbot не продовжить жодного сертифіката, скрипт не запуститься.
+
+Перевірте строк дії та серійний номер сертифіката, який Nginx віддає для QuizPet:
+
+```bash
+openssl s_client -connect 127.0.0.1:443 -servername quizpet.mooo.com </dev/null 2>/dev/null |
+  openssl x509 -noout -dates -serial
+```
+
+Порівняйте результат із записом `quizpet.mooo.com` у виводі `certbot certificates`.
 
 ### Видалення невикористовуваного сертифіката
 
