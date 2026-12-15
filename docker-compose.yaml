@@ -8,6 +8,10 @@ services:
   nginx:
     image: dasskelett/nginx-quic:1.29.5
     container_name: main-nginx
+    labels:
+      observability.logs: "true"
+      observability.metrics: nginx
+    expose: ["8081"]
     restart: always
     ports:
       - "80:80"
@@ -35,6 +39,7 @@ services:
       - shared_network
     ports:
       - "127.0.0.1:8080:8080"
+      - "127.0.0.1:4318:4318"
     volumes:
       - signoz-clickhouse-data:/var/lib/clickhouse
       - signoz-keeper-data:/var/lib/clickhouse-keeper
@@ -53,6 +58,30 @@ services:
       interval: 30s
       timeout: 6s
       retries: 5
+
+  telemetry:
+    image: otel/opentelemetry-collector-contrib:0.157.0
+    container_name: main-otelcol
+    restart: unless-stopped
+    cpus: 0.15
+    mem_limit: 128m
+    memswap_limit: 128m
+    user: "0:0"
+    network_mode: host
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      GOMEMLIMIT: 80MiB
+      OTEL_POSTGRES_MONITOR_PASSWORD: ${OTEL_POSTGRES_MONITOR_PASSWORD:-}
+    volumes:
+      - ./observability/otelcol.yaml:/etc/otelcol/config.yaml:ro
+      - /:/hostfs:ro,rslave
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
 
 networks:
   shared_network:

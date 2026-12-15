@@ -563,7 +563,7 @@ curl -I --http3 https://quizpet.mooo.com
 Створіть першого адміністратора на цій сторінці одразу після деплою.
 Перший зареєстрований користувач отримує права адміністратора.
 
-Порти приймання телеметрії не опубліковані на хості. Вибраний
+Порт приймання телеметрії опублікований лише на loopback. Вибраний
 [образ](https://github.com/SigNoz/foundry/tree/main/docs/standalone)
 потребує `privileged: true` для systemd. Образ збирається з
 `signoz/signoz-standalone:v0.0.4` і бінарного файла ClickHouse 25.12.5
@@ -587,3 +587,23 @@ Workspace → Retention Controls**. Встановіть **1 день** для �
 Для Docker-логів діє ротація з двома файлами по 5 MB, для внутрішнього
 журналу в RAM — ліміт 24 MiB. Стан дивіться через `make ps`, внутрішні
 логи — через `docker exec main-signoz journalctl -n 100`.
+
+
+### Метрики та журнали інфраструктури
+
+`main-otelcol` збирає метрики VPS і Docker. Docker-мітки
+`observability.logs=true` та `observability.metrics` вмикають збір для
+відповідних контейнерів. Це дозволяє знаходити Nginx, Redis і PostgreSQL
+за мітками, які задають їхні Compose-проєкти. До SigNoz надсилаються
+тип і рівень події з Docker-логів без довільного тексту.
+
+Колектор використовує мережу хоста, щоб звертатися до внутрішніх IP,
+які повертає Docker. Він не відкриває портів. OTLP HTTP SigNoz додатково
+доступний на `127.0.0.1:4318` для колектора. Сервіси в
+`shared_network` надсилають дані за адресою `main-signoz:4318`.
+Ліміт колектора — 0.15 CPU, 128 MiB RAM і два Docker-логи по 5 MB.
+Docker-сокет потрібен для пошуку контейнерів і метрик Docker.
+
+Для PostgreSQL вкажіть `OTEL_POSTGRES_MONITOR_PASSWORD` у production
+`.env`. Ім’я ролі береться з мітки `observability.postgresql.username`
+у Compose-проєкті бази даних.

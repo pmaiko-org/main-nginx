@@ -1,0 +1,119 @@
+extensions:
+  docker_observer:
+    endpoint: unix:///var/run/docker.sock
+    include_all_containers: true
+
+receivers:
+  hostmetrics:
+    root_path: /hostfs
+    collection_interval: 60s
+    scrapers:
+      cpu:
+      memory:
+      disk:
+      filesystem:
+        exclude_fs_types:
+          fs_types: [overlay, tmpfs, devtmpfs, proc, sysfs, cgroup, cgroup2, squashfs, fuse.rclone]
+          match_type: strict
+      network:
+      load:
+  docker_stats:
+    endpoint: unix:///var/run/docker.sock
+    collection_interval: 60s
+  receiver_creator/metrics:
+    watch_observers: [docker_observer]
+    receivers:
+      postgresql:
+        rule: type == "container" && port == 5432 && labels["observability.metrics"] == "postgresql"
+        config:
+          endpoint: '`endpoint`'
+          username: '`labels["observability.postgresql.username"]`'
+          password: ${env:OTEL_POSTGRES_MONITOR_PASSWORD}
+          collection_interval: 60s
+          tls:
+            insecure: true
+        resource_attributes:
+          service.name: '`name`'
+      redis:
+        rule: type == "container" && port == 6379 && labels["observability.metrics"] == "redis"
+        config:
+          endpoint: '`endpoint`'
+          collection_interval: 60s
+        resource_attributes:
+          service.name: '`name`'
+      nginx:
+        rule: type == "container" && port == 8081 && labels["observability.metrics"] == "nginx"
+        config:
+          endpoint: 'http://`endpoint`/stub_status'
+          collection_interval: 60s
+        resource_attributes:
+          service.name: '`name`'
+  receiver_creator/docker:
+    watch_observers: [docker_observer]
+    receivers:
+      file_log:
+        rule: type == "container" && port == 0 && labels["observability.logs"] == "true"
+        config:
+          include: [/var/lib/docker/containers/`container_id`/*-json.log]
+          start_at: end
+          max_log_size: 16KiB
+          operators:
+            - type: container
+              format: docker
+              add_metadata_from_filepath: false
+              on_error: drop_quiet
+        resource_attributes:
+          service.name: '`name`'
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 96
+    spike_limit_mib: 24
+  batch:
+    timeout: 5s
+    send_batch_size: 128
+    send_batch_max_size: 256
+  filter/logs:
+    error_mode: propagate
+    logs:
+      log_record:
+        - 'not IsString(body)'
+        - 'not IsMatch(body, "(?i)error|warn|fatal|panic")'
+  transform/logs:
+    error_mode: propagate
+    log_statements:
+      - context: log
+        statements:
+          - 'set(severity_number, SEVERITY_NUMBER_WARN)'
+          - 'set(severity_number, SEVERITY_NUMBER_ERROR) where IsMatch(body, "(?i)error|fatal|panic")'
+          - 'set(body, "Container reported a warning or error")'
+          - 'keep_keys(attributes, [])'
+      - context: resource
+        statements:
+          - 'keep_keys(attributes, ["service.name"])'
+
+exporters:
+  otlp_http/signoz:
+    endpoint: http://127.0.0.1:4318
+    timeout: 4s
+    retry_on_failure:
+      max_elapsed_time: 10s
+    sending_queue:
+      queue_size: 8
+      num_consumers: 1
+
+service:
+  extensions: [docker_observer]
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    metrics:
+      receivers: [hostmetrics, docker_stats, receiver_creator/metrics]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/signoz]
+    logs:
+      receivers: [receiver_creator/docker]
+      processors: [memory_limiter, filter/logs, transform/logs, batch]
+      exporters: [otlp_http/signoz]
