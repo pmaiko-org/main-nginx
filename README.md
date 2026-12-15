@@ -565,7 +565,10 @@ curl -I --http3 https://quizpet.mooo.com
 
 Порти приймання телеметрії не опубліковані на хості. Вибраний
 [образ](https://github.com/SigNoz/foundry/tree/main/docs/standalone)
-потребує `privileged: true` для systemd.
+потребує `privileged: true` для systemd. Образ збирається з
+`signoz/signoz-standalone:v0.0.4` і бінарного файла ClickHouse 25.12.5
+з офіційного образу ClickHouse. Ця версія потрібна для
+[міграцій SigNoz](https://signoz.io/docs/operate/migration/upgrade-0-131/).
 
 Контейнер обмежено **0.5 CPU і 1 GiB RAM** без додаткового swap. Це
 обмеження для пробного запуску на VPS з 2 GiB RAM. [Офіційний Docker-гайд

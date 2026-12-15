@@ -24,7 +24,7 @@ services:
     logging: *default-logging
 
   signoz:
-    image: signoz/signoz-standalone:v0.0.4
+    build: ./observability
     container_name: main-signoz
     restart: unless-stopped
     privileged: true
