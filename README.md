@@ -554,3 +554,34 @@ curl -I http://quizpet.mooo.com
 ```bash
 curl -I --http3 https://quizpet.mooo.com
 ```
+
+## SigNoz
+
+Звичайний `make build` перезапускає Compose-проєкт з Nginx і контейнером
+`signoz/signoz-standalone`. Після деплою інтерфейс доступний на
+[quizpet.mooo.com/signoz/](https://quizpet.mooo.com/signoz/).
+Першого адміністратора створіть через SSH-тунель
+`ssh -N -L 8080:127.0.0.1:8080 user@vps`, відкривши
+`http://localhost:8080/signoz/`. Nginx блокує маршрути реєстрації ззовні.
+Для звичайного входу після реєстрації відкривайте HTTPS-адресу.
+
+Порти приймання телеметрії не опубліковані на хості. Вибраний
+[образ](https://github.com/SigNoz/foundry/tree/main/docs/standalone)
+потребує `privileged: true` для systemd.
+
+Контейнер обмежено **0.5 CPU і 1 GiB RAM** без додаткового swap. Це
+обмеження для пробного запуску на VPS з 2 GiB RAM. [Офіційний Docker-гайд
+SigNoz](https://signoz.io/docs/install/docker/) вказує принаймні 4 GB для
+Docker. За меншого ліміту SigNoz може не пройти запуск.
+
+Дані ClickHouse, Keeper і SQLite зберігаються у звичайних Docker-томах.
+Після першого входу й до підключення QuizPet відкрийте **Settings →
+Workspace → Retention Controls**. Встановіть **1 день** для логів і
+трейсів та **3 дні** для метрик, якщо версія SigNoz приймає ці значення.
+В іншому разі виберіть найкоротший доступний строк. TTL діє для нових
+даних і не обмежує обсяг тома. Деталі є в
+[документації SigNoz](https://signoz.io/docs/userguide/retention-period/).
+
+Для Docker-логів діє ротація з двома файлами по 5 MB, для внутрішнього
+журналу в RAM — ліміт 24 MiB. Стан дивіться через `make ps`, внутрішні
+логи — через `docker exec main-signoz journalctl -n 100`.
