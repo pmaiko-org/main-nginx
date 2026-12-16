@@ -98,6 +98,8 @@ exporters:
     endpoint: http://127.0.0.1:4318
     timeout: 4s
     retry_on_failure:
+      initial_interval: 2s
+      max_interval: 5s
       max_elapsed_time: 10s
     sending_queue:
       queue_size: 8

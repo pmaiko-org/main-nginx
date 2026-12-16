@@ -604,6 +604,19 @@ Workspace → Retention Controls**. Встановіть **1 день** для �
 Ліміт колектора — 0.15 CPU, 128 MiB RAM і два Docker-логи по 5 MB.
 Docker-сокет потрібен для пошуку контейнерів і метрик Docker.
 
+`make build` перевіряє конфігурацію колектора перед зупинкою поточних
+контейнерів. Окремо цю перевірку запускає `make check-telemetry`.
+Після запуску для перевірки надходження даних відкрийте **Metrics →
+Summary** і знайдіть `system.cpu.time`, `system.memory.usage`,
+`system.filesystem.usage` та `container.cpu.usage.total`. Метрики
+збираються раз на хвилину. Якщо вони відсутні, перевірте стан і журнал
+колектора на VPS:
+
+```sh
+docker inspect main-otelcol --format '{{.State.Status}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}'
+docker logs --since 10m --tail 80 main-otelcol
+```
+
 Для PostgreSQL вкажіть `OTEL_POSTGRES_MONITOR_PASSWORD` у production
 `.env`. Ім’я ролі береться з мітки `observability.postgresql.username`
 у Compose-проєкті бази даних.
