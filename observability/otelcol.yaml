@@ -1,4 +1,6 @@
 extensions:
+  file_storage:
+    directory: /var/lib/otelcol
   docker_observer:
     endpoint: unix:///var/run/docker.sock
     include_all_containers: true
@@ -34,6 +36,7 @@ receivers:
             insecure: true
         resource_attributes:
           service.name: '`name`'
+          container.name: '`name`'
       redis:
         rule: type == "container" && port == 6379 && labels["observability.metrics"] == "redis"
         config:
@@ -41,6 +44,7 @@ receivers:
           collection_interval: 60s
         resource_attributes:
           service.name: '`name`'
+          container.name: '`name`'
       nginx:
         rule: type == "container" && port == 8081 && labels["observability.metrics"] == "nginx"
         config:
@@ -48,6 +52,7 @@ receivers:
           collection_interval: 60s
         resource_attributes:
           service.name: '`name`'
+          container.name: '`name`'
   receiver_creator/docker:
     watch_observers: [docker_observer]
     receivers:
@@ -55,17 +60,54 @@ receivers:
         rule: type == "container" && port == 0 && labels["observability.logs"] == "true"
         config:
           include: [/var/lib/docker/containers/`container_id`/*-json.log]
-          start_at: end
-          max_log_size: 16KiB
+          start_at: beginning
+          exclude_older_than: 24h
+          storage: file_storage
+          max_log_size: 128KiB
+          retry_on_failure:
+            enabled: true
+            max_elapsed_time: 15s
           operators:
             - type: container
               format: docker
               add_metadata_from_filepath: false
               on_error: drop_quiet
+            - type: recombine
+              source_identifier: attributes["log.iostream"]
+              combine_field: body
+              is_first_entry: 'not (body matches "^([[:space:]]+at[[:space:]]|[[:space:]]*Caused by:|[[:space:]]+[.][.][.] [0-9]+ more)")'
+              force_flush_period: 1s
+              max_batch_size: 128
+              max_log_size: 65536
+              max_sources: 2
         resource_attributes:
           service.name: '`name`'
+          container.name: '`name`'
 
 processors:
+  resourcedetection:
+    detectors: [system]
+    system:
+      hostname_sources: [os]
+    override: false
+  resource/production:
+    attributes:
+      - key: deployment.environment
+        value: production
+        action: upsert
+      - key: deployment.environment.name
+        value: production
+        action: upsert
+  transform/services:
+    error_mode: propagate
+    metric_statements:
+      - context: resource
+        statements: &service_names
+          - 'set(attributes["service.name"], attributes["container.name"]) where attributes["container.name"] != nil'
+          - 'replace_pattern(attributes["service.name"], "^/?p-quizpet-", "quizpet-") where attributes["service.name"] != nil'
+    log_statements:
+      - context: resource
+        statements: *service_names
   memory_limiter:
     check_interval: 1s
     limit_mib: 96
@@ -74,24 +116,51 @@ processors:
     timeout: 5s
     send_batch_size: 128
     send_batch_max_size: 256
+  batch/logs:
+    timeout: 2s
+    send_batch_size: 32
+    send_batch_max_size: 64
   filter/logs:
     error_mode: propagate
     logs:
       log_record:
         - 'not IsString(body)'
-        - 'not IsMatch(body, "(?i)error|warn|fatal|panic")'
+        - 'time_unix_nano < UnixNano(Now()) - 86400000000000'
+        - 'IsMatch(body, "^[[:space:]]*$")'
+        - 'resource.attributes["service.name"] == "main-otelcol" and IsMatch(body, "(?i)exporting failed|sending queue is full|dropping data|failed to (process|consume|send|export) (logs|data)|failed to execute statement|refusing data")'
+        - 'IsMatch(body, "(?i)(GET|HEAD) /(_health|api/health|stub_status)( HTTP/[0-9.]+.?)? (200|204)( |$)")'
   transform/logs:
     error_mode: propagate
     log_statements:
       - context: log
         statements:
-          - 'set(severity_number, SEVERITY_NUMBER_WARN)'
-          - 'set(severity_number, SEVERITY_NUMBER_ERROR) where IsMatch(body, "(?i)error|fatal|panic")'
-          - 'set(body, "Container reported a warning or error")'
-          - 'keep_keys(attributes, [])'
-      - context: resource
-        statements:
-          - 'keep_keys(attributes, ["service.name"])'
+          - 'keep_keys(attributes, ["log.iostream"])'
+          # Redact before deriving fields. Double dollars escape capture references in Collector YAML.
+          - 'replace_pattern(body, "\\x1b\\[[0-9;]*m", "")'
+          - 'replace_pattern(body, "(?i)([a-z][a-z0-9+.-]*://)[^/\\s@]+@", "$$1[REDACTED]@")'
+          - 'replace_pattern(body, "\\?[^ \\t\\r\\n\"<>]+", "?[REDACTED]")'
+          - 'replace_pattern(body, "(?i)((?:authorization|(?:set-)?cookie|password|passwd|pwd|secret|token|api[-_]?key|private[-_]?key|session[-_]?id|signature|client[-_]?secret|app[-_]?keys|jwt|auth[-_]?code|credential)[\"'']?[ \\t]*[:=][ \\t]*)(\"(?:\\\\.|[^\"\\\\])*\"|''(?:\\\\.|[^''\\\\])*''|[^\\r\\n]+)", "$$1\"[REDACTED]\"")'
+          - 'replace_pattern(body, "(?i)\\b(bearer|basic)[ \\t]+[a-z0-9._~+/=-]+", "$$1 [REDACTED]")'
+          - 'replace_pattern(body, "\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "[REDACTED]")'
+          - 'replace_pattern(body, "(?i)(?:password|secret|token|api[-_]?key|cookie|authorization)\\\\+[\"''][ \\t]*[:=][^\\r\\n]+", "[REDACTED]")'
+          - 'replace_pattern(body, "(?i)(parameters:|bind parameters:|detail:[ \\t]*key[ \\t]*\\([^)]*\\)=)[^\\r\\n]+", "$$1 [REDACTED]")'
+          - 'replace_pattern(body, "(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}", "[EMAIL]")'
+          - 'set(severity_number, SEVERITY_NUMBER_INFO)'
+          - 'set(severity_number, SEVERITY_NUMBER_DEBUG) where IsMatch(body, "(?i)\\b(debug|verbose|trace)\\b")'
+          - 'set(severity_number, SEVERITY_NUMBER_WARN) where IsMatch(body, "(?i)\\b(warn(ing)?|deprecated|retrying)\\b|redis is unavailable|memory overcommit|^HTTP [A-Z]+ [^ ]+ 4")'
+          - 'set(severity_number, SEVERITY_NUMBER_ERROR) where IsMatch(body, "(?i)\\b(error|failed|exception|crit|emerg|ECONNREFUSED|ETIMEDOUT)\\b|[a-z]+(error|exception):|^HTTP [A-Z]+ [^ ]+ 5")'
+          - 'set(severity_number, SEVERITY_NUMBER_FATAL) where IsMatch(body, "(?i)\\b(fatal|panic)\\b")'
+          - 'set(severity_text, "INFO")'
+          - 'set(severity_text, "DEBUG") where severity_number == SEVERITY_NUMBER_DEBUG'
+          - 'set(severity_text, "WARN") where severity_number == SEVERITY_NUMBER_WARN'
+          - 'set(severity_text, "ERROR") where severity_number == SEVERITY_NUMBER_ERROR'
+          - 'set(severity_text, "FATAL") where severity_number == SEVERITY_NUMBER_FATAL'
+          - 'merge_maps(attributes, ExtractPatterns(body, "^HTTP (?P<method>[A-Z]+) (?P<route>/[a-z0-9_:/*-]*) (?P<status>[0-9]{3}) time=(?P<seconds>[0-9]+[.][0-9]+) upstream=(?P<upstream>[-0-9.,: ]+)$"), "upsert") where IsMatch(body, "^HTTP ")'
+          - 'set(attributes["http.method"], attributes["method"]) where attributes["method"] != nil'
+          - 'set(attributes["http.route"], attributes["route"]) where attributes["route"] != nil'
+          - 'set(attributes["http.status_code"], Int(attributes["status"])) where attributes["status"] != nil'
+          - 'set(attributes["duration_ms"], Double(attributes["seconds"]) * 1000.0) where attributes["seconds"] != nil'
+          - 'keep_keys(attributes, ["http.method", "http.route", "http.status_code", "duration_ms", "upstream", "log.iostream"])'
 
 exporters:
   otlp_http/signoz:
@@ -106,16 +175,16 @@ exporters:
       num_consumers: 1
 
 service:
-  extensions: [docker_observer]
+  extensions: [file_storage, docker_observer]
   telemetry:
     metrics:
       level: none
   pipelines:
     metrics:
       receivers: [hostmetrics, docker_stats, receiver_creator/metrics]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, resourcedetection, resource/production, transform/services, batch]
       exporters: [otlp_http/signoz]
     logs:
       receivers: [receiver_creator/docker]
-      processors: [memory_limiter, filter/logs, transform/logs, batch]
+      processors: [memory_limiter, resourcedetection, resource/production, transform/services, filter/logs, transform/logs, batch/logs]
       exporters: [otlp_http/signoz]

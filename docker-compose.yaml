@@ -30,6 +30,8 @@ services:
   signoz:
     build: ./observability
     container_name: main-signoz
+    labels:
+      observability.logs: "true"
     restart: unless-stopped
     privileged: true
     cpus: 0.5
@@ -62,17 +64,21 @@ services:
   telemetry:
     image: otel/opentelemetry-collector-contrib:0.157.0
     container_name: main-otelcol
+    labels:
+      observability.logs: "true"
     restart: unless-stopped
     cpus: 0.15
     mem_limit: 128m
     memswap_limit: 128m
     user: "0:0"
     network_mode: host
+    uts: host
     command: ["--config=/etc/otelcol/config.yaml"]
     environment:
       GOMEMLIMIT: 80MiB
       OTEL_POSTGRES_MONITOR_PASSWORD: ${OTEL_POSTGRES_MONITOR_PASSWORD:-}
     volumes:
+      - otelcol-offsets:/var/lib/otelcol
       - ./observability/otelcol.yaml:/etc/otelcol/config.yaml:ro
       - /:/hostfs:ro,rslave
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
@@ -88,6 +94,7 @@ networks:
     external: true
 
 volumes:
+  otelcol-offsets:
   signoz-clickhouse-data:
   signoz-keeper-data:
   signoz-metadata:
