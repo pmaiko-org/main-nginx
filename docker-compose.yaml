@@ -26,7 +26,6 @@ services:
   alloy:
     image: grafana/alloy:v1.23.0
     container_name: main-alloy
-    profiles: [monitoring]
     restart: unless-stopped
     network_mode: host
     uts: host

@@ -484,8 +484,7 @@ curl -I --http3 https://quizpet.mooo.com
 ## Grafana Cloud
 
 Grafana Alloy збирає логи Docker і метрики Linux та надсилає їх до
-Grafana Cloud. Сервіс `alloy` описано в `docker-compose.yaml` у профілі
-`monitoring`. Команди нижче запускають лише Alloy.
+Grafana Cloud. Звичайний деплой `make build` запускає Alloy разом із Nginx.
 
 У Grafana Cloud відкрийте свій стек. У деталях сервісів Prometheus і Loki
 скопіюйте URL для запису (`/api/prom/push` і `/loki/api/v1/push` відповідно)
@@ -493,7 +492,7 @@ Grafana Cloud. Сервіс `alloy` описано в `docker-compose.yaml` у �
 scope `metrics:write` і `logs:write`. Заповніть на VPS змінні
 `GRAFANA_CLOUD_*` з `.env.example` у локальному `.env`.
 
-Із каталогу `main-nginx` перевірте конфігурацію і запустіть Alloy.
+Для окремого запуску Alloy виконайте ці команди з каталогу `main-nginx`.
 
 ```bash
 docker compose run --rm alloy validate /etc/alloy/config.alloy
