@@ -481,6 +481,40 @@ https://http3check.net/
 curl -I --http3 https://quizpet.mooo.com
 ```
 
+## Grafana Cloud
+
+Grafana Alloy збирає логи Docker і метрики Linux та надсилає їх до
+Grafana Cloud. Сервіс `alloy` описано в `docker-compose.yaml` у профілі
+`monitoring`. Команди нижче запускають лише Alloy.
+
+У Grafana Cloud відкрийте свій стек. У деталях сервісів Prometheus і Loki
+скопіюйте URL для запису (`/api/prom/push` і `/loki/api/v1/push` відповідно)
+та ID користувача кожного сервісу. Створіть токен для цього стека зі
+scope `metrics:write` і `logs:write`. Заповніть на VPS змінні
+`GRAFANA_CLOUD_*` з `.env.example` у локальному `.env`.
+
+Із каталогу `main-nginx` перевірте конфігурацію і запустіть Alloy.
+
+```bash
+docker compose run --rm alloy validate /etc/alloy/config.alloy
+docker compose up -d alloy
+docker compose logs --tail=50 alloy
+```
+
+- У **Explore → Loki** відкрийте `{job="docker"}` і натисніть **Live**.
+  Для окремого контейнера додайте `container="main-nginx"` або іншу назву.
+  Alloy знаходить контейнери з усіх Compose-проєктів кожні 15 секунд і
+  читає записи, доступні через `docker logs`. Docker зберігає початкові
+  логи локально, а Alloy маскує параметри URL і типові поля з обліковими
+  даними перед надсиланням у Grafana Cloud.
+- У **Connections → Linux Server** встановіть готові дашборди. У
+  **Explore → Prometheus** перевірте `up{job="integrations/node_exporter"}`.
+  CPU, RAM, swap, диски, мережа та load average оновлюються кожні 15 секунд.
+
+Alloy зберігає позиції читання Docker-логів і буфер метрик у томі
+`alloy-data`. Інтерфейс діагностики Alloy доступний на самому VPS за
+`127.0.0.1:12345`.
+
 Для виконання цієї команди встановлена версія `curl` повинна підтримувати HTTP/3.
 
 Перевірити версію та доступні можливості:

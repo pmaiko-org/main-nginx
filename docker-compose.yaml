@@ -23,6 +23,44 @@ services:
       - shared_network
     logging: *default-logging
 
+  alloy:
+    image: grafana/alloy:v1.23.0
+    container_name: main-alloy
+    profiles: [monitoring]
+    restart: unless-stopped
+    network_mode: host
+    uts: host
+    cpus: 0.25
+    mem_limit: 192m
+    memswap_limit: 192m
+    environment:
+      GOMEMLIMIT: 128MiB
+      GRAFANA_CLOUD_PROMETHEUS_URL:
+      GRAFANA_CLOUD_PROMETHEUS_USER:
+      GRAFANA_CLOUD_LOKI_URL:
+      GRAFANA_CLOUD_LOKI_USER:
+      GRAFANA_CLOUD_TOKEN:
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy-data:/var/lib/alloy
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
 networks:
   shared_network:
     external: true
+
+volumes:
+  alloy-data:
