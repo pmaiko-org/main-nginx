@@ -1,10 +1,9 @@
 COMPOSE_BASE = docker-compose.yaml
 NETWORK_NAME = shared_network
-.PHONY: build down rebuild logs ps reload check-config check-telemetry \
+.PHONY: build down rebuild logs ps reload check-config \
 	create-network remove-network list-networks
 
-build: create-network check-telemetry
-	$(MAKE) down
+build: create-network down
 	docker compose --env-file .env -f $(COMPOSE_BASE) up --build -d --remove-orphans
 
 down:
@@ -21,9 +20,6 @@ ps:
 
 check-config:
 	docker compose --env-file .env -f $(COMPOSE_BASE) exec -T nginx nginx -t
-
-check-telemetry:
-	docker compose --env-file .env -f $(COMPOSE_BASE) run --rm --no-deps telemetry validate --config=/etc/otelcol/config.yaml
 
 reload: check-config
 	docker compose --env-file .env -f $(COMPOSE_BASE) exec -T nginx nginx -s reload

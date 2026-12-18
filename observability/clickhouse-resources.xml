@@ -1,3 +1,0 @@
-<clickhouse>
-    <background_schedule_pool_size replace="replace">16</background_schedule_pool_size>
-</clickhouse>
